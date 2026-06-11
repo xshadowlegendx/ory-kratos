@@ -101,6 +101,8 @@ type RegistryDefault struct {
 	identityManager        *identity.Manager
 	identitySchemaProvider schema.IdentitySchemaProvider
 
+	identity.PrivilegedPool
+
 	courierHandler *courier.Handler
 
 	continuityManager continuity.Manager
@@ -737,12 +739,15 @@ func (m *RegistryDefault) LoginCodePersister() code.LoginCodePersister          
 func (m *RegistryDefault) VerificationTokenPersister() link.VerificationTokenPersister {
 	return m.persister
 }
+
 func (m *RegistryDefault) VerificationCodePersister() code.VerificationCodePersister {
 	return m.persister
 }
+
 func (m *RegistryDefault) RegistrationCodePersister() code.RegistrationCodePersister {
 	return m.persister
 }
+
 func (m *RegistryDefault) TransactionalPersisterProvider() x.TransactionalPersister {
 	return m.persister
 }

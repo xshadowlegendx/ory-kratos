@@ -16,6 +16,7 @@ import (
 	"github.com/ory/x/logrusx"
 	"github.com/ory/x/otelx"
 
+	"github.com/ory/kratos/identity"
 	"github.com/ory/kratos/x/nosurfx"
 	"github.com/ory/kratos/x/redir"
 	"github.com/ory/x/httprouterx"
@@ -37,6 +38,7 @@ import (
 
 type (
 	handlerDependencies interface {
+		identity.PrivilegedPoolProvider
 		ManagementProvider
 		PersistenceProvider
 		httpx.WriterProvider
@@ -78,6 +80,8 @@ func (h *Handler) RegisterAdminRoutes(admin *httprouterx.RouterAdmin) {
 	admin.PATCH(AdminRouteSessionExtendId, h.adminSessionExtend)
 
 	admin.DELETE(RouteCollection, redir.RedirectToPublicRoute(h.r))
+
+	admin.POST(AdminRouteIdentity+"/sessions", h.createIdentitySession)
 }
 
 func (h *Handler) RegisterPublicRoutes(public *httprouterx.RouterPublic) {
@@ -100,6 +104,39 @@ func (h *Handler) RegisterPublicRoutes(public *httprouterx.RouterPublic) {
 	public.GET(RouteExchangeCodeForSessionToken, h.exchangeCode)
 
 	public.DELETE(AdminRouteIdentitiesSessions, redir.RedirectToAdminRoute(h.r))
+}
+
+func (h *Handler) createIdentitySession(w http.ResponseWriter, r *http.Request) {
+	id, err := h.r.PrivilegedIdentityPool().FindIdentityByCredentialIdentifier(r.Context(), r.URL.Query().Get("credentials_identifier"), true, identity.ExpandDefault)
+	if err != nil {
+		h.r.Writer().WriteError(w, r, err)
+		return
+	}
+
+	sess := NewInactiveSession()
+
+	sess.Identity = id
+	sess.IdentityID = id.ID
+	sess.Active = true
+	sess.AuthenticatedAt = time.Now()
+	sess.IssuedAt = sess.AuthenticatedAt
+	sess.ExpiresAt = sess.AuthenticatedAt.Add(h.r.Config().SessionLifespan(r.Context()))
+	sess.SetSessionDeviceInformation(r)
+
+	sess.CompletedLoginFor(identity.CredentialsTypePassword, identity.AuthenticatorAssuranceLevel1)
+
+	if err := h.r.SessionPersister().UpsertSession(r.Context(), sess); err != nil {
+		h.r.Writer().WriteError(w, r, err)
+		return
+	}
+
+	h.r.Writer().Write(w, r, &struct {
+		Token   string   `json:"session_token"`
+		Session *Session `json:"session"`
+	}{
+		Token:   sess.Token,
+		Session: sess,
+	})
 }
 
 // Check Session Request Parameters
